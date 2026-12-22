@@ -77,10 +77,8 @@ function doPost(e) {
 function handleTest_(e) {
   limitRate_();
   const body = parseBody_(e);
-  if (body.kind === 'report') return sendReport_(body);
-  if (body.kind === 'photo') return sendPhoto_(readFile_(body));
-  if (body.kind === 'audio') return sendAudio_(readFile_(body));
-  throw userError_('ข้อมูลไม่ถูกต้อง');
+  if (body.kind !== 'item') throw userError_('ข้อมูลไม่ถูกต้อง');
+  return sendItem_(body);
 }
 
 function handleWebhook_(e) {
@@ -109,29 +107,66 @@ function handleCallback_(update) {
 
 // ---------- Tests ----------
 
-function sendReport_(body) {
-  if (typeof body.text !== 'string' || !body.text || body.text.length > 1500) {
+function sendItem_(body) {
+  const note = typeof body.note === 'string' ? body.note.trim() : '';
+  const info = typeof body.info === 'string' ? body.info.slice(0, 500) : '';
+  if (typeof body.id !== 'string' || !/^[0-9a-f-]{36}$/.test(body.id)
+      || !Number.isInteger(body.qty) || body.qty < 1 || body.qty > 99 || note.length > 300) {
     throw userError_('ข้อมูลไม่ถูกต้อง');
   }
-  telegram_('sendMessage', { chat_id: prop_('ADMIN_CHAT_ID'), text: 'ผลทดสอบ Phase 0\n' + body.text });
+  const photo = body.photo ? readFile_('photo', body.photo) : null;
+  const audio = body.audio ? readFile_('audio', body.audio) : null;
+  if (!photo && !audio && !note) throw userError_('ยังไม่ได้ใส่ข้อมูล');
+
+  // Remember finished steps so a retry does not send them twice.
+  const cache = CacheService.getScriptCache();
+  if (cache.get('done_' + body.id)) return '';
+  let messageId = Number(cache.get('main_' + body.id));
+  if (!messageId) {
+    const text = 'x' + body.qty + (note ? '\n' + note : '');
+    messageId = photo ? sendPhoto_(photo, text) : sendText_(text);
+    cache.put('main_' + body.id, String(messageId), 21600);
+  }
+  if (audio) sendAudio_(audio, messageId);
+  cache.put('done_' + body.id, '1', 21600);
+
+  // The item is delivered; test extras must not fail it.
+  try {
+    if (info) sendText_('ข้อมูลเครื่อง\n' + info, messageId);
+    if (photo) searchVision_(photo, messageId);
+  } catch (err) {
+    console.error(err);
+  }
   return '';
 }
 
-function sendAudio_(blob) {
-  const chatId = prop_('ADMIN_CHAT_ID');
+function sendText_(text, replyTo) {
+  const payload = { chat_id: prop_('ADMIN_CHAT_ID'), text: text };
+  if (replyTo) {
+    payload.reply_parameters = JSON.stringify({ message_id: replyTo });
+    payload.disable_notification = 'true';
+  }
+  return telegram_('sendMessage', payload).message_id;
+}
+
+function sendAudio_(blob, replyTo) {
+  const base = {
+    chat_id: prop_('ADMIN_CHAT_ID'),
+    reply_parameters: JSON.stringify({ message_id: replyTo }),
+    disable_notification: 'true',
+  };
   if (blob.getContentType() === 'audio/mp4') {
     try {
-      telegram_('sendVoice', { chat_id: chatId, voice: blob, caption: 'ทดสอบเสียง (sendVoice)' });
-      return 'sendVoice';
+      telegram_('sendVoice', Object.assign({ voice: blob }, base));
+      return;
     } catch (err) {
       console.error(err);
     }
   }
-  telegram_('sendDocument', { chat_id: chatId, document: blob, caption: 'ทดสอบเสียง (sendDocument)' });
-  return 'sendDocument';
+  telegram_('sendDocument', Object.assign({ document: blob }, base));
 }
 
-function sendPhoto_(blob) {
+function sendPhoto_(blob, caption) {
   const file = DriveApp.getFolderById(prop_('DRIVE_FOLDER_ID')).createFile(blob);
   // Lens fetches the image itself, so it needs link access.
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
@@ -145,19 +180,12 @@ function sendPhoto_(blob) {
     text: '🔍 ' + c[0],
     url: 'https://lens.google.com/uploadbyurl?url=' + encodeURIComponent(c[1]),
   }]);
-  const message = telegram_('sendPhoto', {
+  return telegram_('sendPhoto', {
     chat_id: prop_('ADMIN_CHAT_ID'),
     photo: blob,
-    caption: 'ลองกดทีละปุ่ม ดูว่าปุ่มไหนเปิดรูปได้',
+    caption: caption,
     reply_markup: JSON.stringify({ inline_keyboard: buttons }),
-  });
-  try {
-    searchVision_(blob, message.message_id);
-  } catch (err) {
-    console.error(err);
-    telegram_('sendMessage', { chat_id: prop_('ADMIN_CHAT_ID'), text: 'Vision ใช้ไม่ได้ ดูรายละเอียดใน Executions' });
-  }
-  return '';
+  }).message_id;
 }
 
 function searchVision_(blob, replyTo) {
@@ -200,18 +228,14 @@ function searchVision_(blob, replyTo) {
     'คำที่เกี่ยวข้อง: ' + (entities.join(', ') || '-'),
   ];
   if (keyword) lines.push('ค้นด้วยชื่อ: https://shopee.co.th/search?keyword=' + encodeURIComponent(keyword));
-  telegram_('sendMessage', {
-    chat_id: prop_('ADMIN_CHAT_ID'),
-    text: lines.join('\n').slice(0, 4000),
-    reply_parameters: JSON.stringify({ message_id: replyTo }),
-  });
+  sendText_(lines.join('\n').slice(0, 4000), replyTo);
 }
 
 // ---------- Helpers ----------
 
 function parseBody_(e) {
   const raw = e && e.postData && e.postData.contents;
-  if (!raw || raw.length > MAX_FILE_BYTES * 1.4) throw userError_('ไฟล์ใหญ่เกินไปหรือไม่มีข้อมูล');
+  if (!raw || raw.length > MAX_FILE_BYTES * 1.4 * 2) throw userError_('ไฟล์ใหญ่เกินไปหรือไม่มีข้อมูล');
   let body;
   try {
     body = JSON.parse(raw);
@@ -222,8 +246,8 @@ function parseBody_(e) {
   return body;
 }
 
-function readFile_(body) {
-  const types = FILE_TYPES[body.kind];
+function readFile_(kind, body) {
+  const types = FILE_TYPES[kind];
   if (typeof body.mime !== 'string' || !Object.prototype.hasOwnProperty.call(types, body.mime)
       || typeof body.data !== 'string') {
     throw userError_('ไม่รองรับไฟล์ชนิดนี้');

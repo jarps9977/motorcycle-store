@@ -42,11 +42,20 @@ button,
 }
 
 button:disabled { background: #d9d6cd; color: #55594f; cursor: default; }
-button.active { background: #b3261e; }
+button.secondary { border: 2px solid #1f5f4a; background: #fff; color: #1f5f4a; }
+button.secondary:disabled { border-color: #747a72; background: #d9d6cd; color: #55594f; }
+button.active { border-color: #b3261e; background: #b3261e; color: #fff; }
+
+.qty { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; gap: 12px; }
+.qty button { font-size: 36px; }
+.qty output { font-size: 40px; font-weight: 700; text-align: center; }
+
+summary { min-height: 56px; padding: 12px 0; font-weight: 600; cursor: pointer; }
 
 button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
+summary:focus-visible,
 .button:has(+ input:focus-visible) {
   outline: 3px solid #d98200;
   outline-offset: 2px;
@@ -66,7 +75,7 @@ textarea {
 
 audio, img { display: block; width: 100%; margin: 12px 0; }
 img { max-height: 320px; object-fit: contain; }
-[hidden] { display: none; }
+[hidden] { display: none !important; }
 
 .status { overflow-wrap: anywhere; }
 .status.error { color: #a3180f; }
