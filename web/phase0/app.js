@@ -65,6 +65,29 @@ $('saveApi').addEventListener('click', () => {
   setStatus('apiStatus', 'บันทึกแล้ว ✅');
 });
 
+// --- Microphone permission ---
+const IN_APP_BROWSER = /\bLine\/|FBAN|FBAV|Instagram|; wv\)/i.test(navigator.userAgent) || 'TelegramWebviewProxy' in window;
+
+function micHelp(errorName) {
+  if (errorName === 'NotFoundError') return 'ไม่พบไมค์ในเครื่องนี้';
+  if (errorName === 'NotReadableError') return 'แอปอื่นใช้ไมค์อยู่ ปิดแอปนั้นแล้วลองใหม่';
+  if (IN_APP_BROWSER) return 'หน้านี้เปิดอยู่ในแอปอื่น ให้กดเมนูแล้วเลือกเปิดใน Chrome หรือ Safari';
+  return 'ไมค์ถูกปิดไว้ ให้คนในบ้านช่วยเปิดไมค์ให้เว็บนี้';
+}
+
+// Speech recognition alone does not always show the permission prompt.
+async function askForMic() {
+  if (!navigator.mediaDevices) return;
+  try {
+    const status = await navigator.permissions.query({ name: 'microphone' });
+    if (status.state === 'granted') return;
+  } catch (err) {
+    // Browser cannot report the state; ask directly.
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  stream.getTracks().forEach((t) => t.stop());
+}
+
 // --- Speech to text ---
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 let recognition = null;
@@ -75,10 +98,23 @@ if (!Recognition) {
   setStatus('speechStatus', 'เครื่องนี้ไม่รองรับ ให้กดไมค์บนคีย์บอร์ดแทน', true);
 }
 
-$('speech').addEventListener('click', () => {
+$('speech').addEventListener('click', async () => {
   if (recognition) {
     recognition.stop();
     return;
+  }
+  $('speech').disabled = true;
+  $('record').disabled = true;
+  setStatus('speechStatus', 'ถ้าเครื่องถาม ให้กด "อนุญาต"');
+  try {
+    await askForMic();
+  } catch (err) {
+    results.speech = 'ผิดพลาด: ' + err.name;
+    setStatus('speechStatus', micHelp(err.name), true);
+    $('record').disabled = !canRecord;
+    return;
+  } finally {
+    $('speech').disabled = false;
   }
   let failed = false;
   recognition = new Recognition();
@@ -90,7 +126,9 @@ $('speech').addEventListener('click', () => {
   recognition.onerror = (event) => {
     failed = true;
     results.speech = 'ผิดพลาด: ' + event.error;
-    setStatus('speechStatus', results.speech, true);
+    setStatus('speechStatus', event.error === 'not-allowed' || event.error === 'service-not-allowed'
+      ? 'พูดแล้วพิมพ์ยังใช้ไม่ได้ ลองกดอีกครั้ง หรือกดไมค์บนคีย์บอร์ดแทน'
+      : results.speech, true);
   };
   recognition.onend = () => {
     recognition = null;
@@ -134,6 +172,7 @@ $('record').addEventListener('click', async () => {
     return;
   }
   $('record').disabled = true;
+  setStatus('audioStatus', 'ถ้าเครื่องถาม ให้กด "อนุญาต"');
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -143,7 +182,7 @@ $('record').addEventListener('click', async () => {
     recorder = null;
     results.audio = 'ผิดพลาด: ' + err.name;
     $('record').disabled = false;
-    setStatus('audioStatus', 'เปิดไมค์ไม่ได้ (' + err.name + ')', true);
+    setStatus('audioStatus', micHelp(err.name), true);
     return;
   }
 

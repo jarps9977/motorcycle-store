@@ -283,16 +283,19 @@ function withLock_(fn) {
 }
 
 function telegram_(method, payload) {
+  const token = prop_('TG_BOT_TOKEN').trim();
+  if (!/^\d+:[\w-]+$/.test(token)) throw new Error('TG_BOT_TOKEN format is invalid');
   let res;
   try {
-    res = UrlFetchApp.fetch('https://api.telegram.org/bot' + prop_('TG_BOT_TOKEN') + '/' + method, {
+    res = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/' + method, {
       method: 'post',
       payload: payload,
       muteHttpExceptions: true,
     });
   } catch (err) {
     // The original message can include the URL, which contains the token.
-    throw new Error('Telegram ' + method + ' request failed');
+    const denied = /permission|authorization|external_request/i.test(err.message);
+    throw new Error('Telegram ' + method + (denied ? ': external request permission not granted' : ' request failed'));
   }
   let data;
   try {
