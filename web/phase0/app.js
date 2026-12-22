@@ -76,8 +76,11 @@ function micHelp(errorName) {
 }
 
 // Speech recognition alone does not always show the permission prompt.
+let micReady = false;
+
 async function askForMic() {
-  if (!navigator.mediaDevices) return;
+  // iOS needs recognition.start() right after the tap, so skip async checks once granted.
+  if (micReady || !navigator.mediaDevices) return;
   try {
     const status = await navigator.permissions.query({ name: 'microphone' });
     if (status.state === 'granted') return;
@@ -86,6 +89,7 @@ async function askForMic() {
   }
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   stream.getTracks().forEach((t) => t.stop());
+  micReady = true;
 }
 
 // --- Speech to text ---
@@ -117,7 +121,8 @@ $('speech').addEventListener('click', async () => {
     $('speech').disabled = false;
   }
   let failed = false;
-  recognition = new Recognition();
+  const current = new Recognition();
+  recognition = current;
   recognition.lang = 'th-TH';
   recognition.interimResults = true;
   recognition.onresult = (event) => {
@@ -129,8 +134,11 @@ $('speech').addEventListener('click', async () => {
     setStatus('speechStatus', event.error === 'not-allowed' || event.error === 'service-not-allowed'
       ? 'พูดแล้วพิมพ์ยังใช้ไม่ได้ ลองกดอีกครั้ง หรือกดไมค์บนคีย์บอร์ดแทน'
       : results.speech, true);
+    // iOS does not always fire onend after an error.
+    current.onend();
   };
   recognition.onend = () => {
+    if (recognition !== current) return;
     recognition = null;
     $('speech').textContent = '🗣️ เริ่มพูด';
     $('speech').classList.remove('active');
@@ -148,8 +156,7 @@ $('speech').addEventListener('click', async () => {
   try {
     recognition.start();
   } catch (err) {
-    recognition.onerror({ error: err.name });
-    recognition.onend();
+    current.onerror({ error: err.name });
   }
 });
 
