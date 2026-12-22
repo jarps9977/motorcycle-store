@@ -9,8 +9,11 @@ const MAX_PHOTOS = 3;
 const MAX_NOTE = 300;
 const RETRY_MS = 30000;
 const SCREENS = ['home', 'item', 'cart', 'history', 'sent'];
-const STATUS_TEXT = {
-  pending: '🟡 รอสั่ง', ordered: '🔵 สั่งแล้ว', received: '🟢 ได้ของแล้ว', not_found: '🔴 หาไม่ได้',
+const STATUSES = {
+  pending: { icon: 'clock', text: 'รอสั่ง' },
+  ordered: { icon: 'basket', text: 'สั่งแล้ว' },
+  received: { icon: 'check', text: 'ได้ของแล้ว' },
+  not_found: { icon: 'cross', text: 'หาไม่ได้' },
 };
 const $ = (id) => document.getElementById(id);
 
@@ -25,6 +28,43 @@ let sending = false;
 function setStatus(id, text, isError = false) {
   $(id).textContent = text;
   $(id).classList.toggle('error', isError);
+}
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+function icon(name) {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(SVG, 'use');
+  use.setAttribute('href', '#i-' + name);
+  svg.append(use);
+  return svg;
+}
+
+function setLabel(el, iconName, text) {
+  el.replaceChildren(icon(iconName), text);
+}
+
+function makeButton(className, iconName, text, onClick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  setLabel(button, iconName, text);
+  button.addEventListener('click', () => onClick(button));
+  return button;
+}
+
+// Order numbers look like a motorcycle plate, so they are easy to read out on the phone.
+function plate(orderNo) {
+  const box = document.createElement('span');
+  box.className = 'plate';
+  const caption = document.createElement('small');
+  caption.textContent = 'เลขที่';
+  const number = document.createElement('b');
+  number.textContent = orderNo;
+  box.append(caption, ' ', number);
+  return box;
 }
 
 function confirmDelete(text) {
@@ -62,10 +102,12 @@ async function show() {
   const wanted = location.hash.slice(1);
   let screen = SCREENS.includes(wanted) ? wanted : 'home';
   if (sending) screen = 'cart';
-  if (screen === 'sent' && !$('sentDetail').textContent) screen = 'home';
+  if (screen === 'sent' && !$('sentPlates').childElementCount) screen = 'home';
   if (current === 'item' && screen !== 'item') stopMic();
   const changed = screen !== current;
   current = screen;
+  // The item screen has its own action bar in place of the menu.
+  document.querySelector('nav').hidden = screen === 'item';
   SCREENS.forEach((name) => { $('screen-' + name).hidden = name !== screen; });
   [['navHome', 'home'], ['navCart', 'cart'], ['navHistory', 'history']].forEach(([id, name]) => {
     if (screen === name) $(id).setAttribute('aria-current', 'page');
@@ -85,11 +127,27 @@ async function renderCount() {
   const count = await countItems();
   $('badge').hidden = !count;
   $('badge').textContent = count;
-  $('add').disabled = $('addMore').disabled = sending || (count >= MAX_ITEMS && !draft.replaces);
-  setStatus('homeStatus', count >= MAX_ITEMS ? `ตะกร้าเต็ม ${MAX_ITEMS} รายการแล้ว ส่งก่อนแล้วค่อยเพิ่ม` : '');
+  const full = count >= MAX_ITEMS;
+  const unfinished = hasContent();
+  $('shutter').disabled = $('add').disabled = $('addMore').disabled = sending || (full && !draft.replaces);
+  $('shutterText').textContent = unfinished ? 'ทำรายการที่ค้างไว้ต่อ' : 'ถ่ายรูปอะไหล่';
+  $('add').hidden = unfinished;
+  $('toCart').hidden = !count;
+  setLabel($('toCart'), 'basket', `ในตะกร้ามี ${count} รายการ ไปส่ง`);
+  setStatus('homeStatus', full ? `ตะกร้าเต็ม ${MAX_ITEMS} รายการแล้ว ส่งก่อนแล้วค่อยเพิ่ม` : '');
+}
+
+function hasContent() {
+  return Boolean(draft.photos.length || draft.audio || draft.note.trim());
 }
 
 window.addEventListener('hashchange', show);
+$('shutter').addEventListener('click', () => {
+  if (hasContent()) go('item');
+  else $('photo').click();
+});
+$('takePhoto').addEventListener('click', () => $('photo').click());
+$('toCart').addEventListener('click', () => go('cart'));
 $('add').addEventListener('click', () => go('item'));
 $('addMore').addEventListener('click', () => go('item'));
 $('sentHome').addEventListener('click', () => go('home'));
@@ -119,8 +177,8 @@ function resetDraft() {
 
 function renderItem() {
   $('itemTitle').textContent = draft.replaces ? 'แก้ไขรายการ' : 'เพิ่มอะไหล่';
-  $('save').textContent = draft.replaces ? '✔ บันทึก' : '✔ ใส่ตะกร้า';
-  $('discard').textContent = draft.replaces ? 'ไม่แก้แล้ว' : 'ไม่เอารายการนี้';
+  setLabel($('save'), draft.replaces ? 'check' : 'basket', draft.replaces ? 'บันทึก' : 'ใส่ตะกร้า');
+  setLabel($('discard'), 'back', draft.replaces ? 'ไม่แก้แล้ว' : 'ไม่เอารายการนี้');
   $('note').value = draft.note;
   renderPhotos();
   renderAudio();
@@ -134,8 +192,7 @@ function renderBusy() {
   $('record').disabled = !canRecord || (micBusy && !stopRecording);
   $('speech').disabled = micBusy && !stopSpeech;
   $('removeAudio').disabled = micBusy;
-  $('photo').disabled = photoBusy || draft.photos.length >= MAX_PHOTOS;
-  $('photoLabel').classList.toggle('disabled', $('photo').disabled);
+  $('takePhoto').disabled = photoBusy || draft.photos.length >= MAX_PHOTOS;
 }
 
 function renderPhotos() {
@@ -145,11 +202,7 @@ function renderPhotos() {
     const img = document.createElement('img');
     img.src = urlFor('photos', blob);
     img.alt = 'รูปที่ ' + (index + 1);
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'secondary';
-    remove.textContent = '🗑️ ลบรูป';
-    remove.addEventListener('click', () => {
+    const remove = makeButton('quiet', 'trash', 'ลบรูป', () => {
       draft.photos.splice(draft.photos.indexOf(blob), 1);
       storeDraft();
       renderPhotos();
@@ -159,13 +212,14 @@ function renderPhotos() {
     return box;
   }));
   const count = draft.photos.length;
-  $('photoLabel').textContent = count >= MAX_PHOTOS ? `ครบ ${MAX_PHOTOS} รูปแล้ว` : count ? '📷 ถ่ายเพิ่ม' : '📷 ถ่ายรูป';
+  setLabel($('takePhoto'), 'camera', count >= MAX_PHOTOS ? `ครบ ${MAX_PHOTOS} รูปแล้ว` : count ? 'ถ่ายอีกมุม' : 'ถ่ายรูป');
 }
 
 $('photo').addEventListener('change', async () => {
   const file = $('photo').files[0];
   if (!file) return;
   photoBusy = true;
+  if (current !== 'item') go('item');
   setStatus('photoStatus', 'กำลังเตรียมรูป...');
   renderBusy();
   try {
@@ -206,7 +260,9 @@ function stopMic() {
   if (stopRecording) stopRecording();
 }
 
+const SPEECH_LABEL = 'พูดให้เว็บพิมพ์';
 $('speech').hidden = !canRecognize;
+setLabel($('speech'), 'mic', SPEECH_LABEL);
 $('speech').addEventListener('click', async () => {
   if (stopSpeech) {
     stopSpeech();
@@ -225,7 +281,7 @@ $('speech').addEventListener('click', async () => {
     return;
   }
   const before = $('note').value.trim();
-  $('speech').textContent = '⏹ หยุดพูด';
+  setLabel($('speech'), 'stop', 'หยุดพูด');
   $('speech').classList.add('active');
   setStatus('speechStatus', 'กำลังฟัง...');
   let done = false;
@@ -238,7 +294,7 @@ $('speech').addEventListener('click', async () => {
       done = true;
       stopSpeech = null;
       micBusy = false;
-      $('speech').textContent = '🗣️ เริ่มพูด';
+      setLabel($('speech'), 'mic', SPEECH_LABEL);
       $('speech').classList.remove('active');
       if (heard) storeDraft();
       if (heard) setStatus('speechStatus', '');
@@ -256,7 +312,7 @@ function renderAudio() {
   $('player').hidden = $('removeAudio').hidden = !draft.audio;
   if (draft.audio) $('player').src = urlFor('audio', draft.audio);
   else $('player').removeAttribute('src');
-  $('record').textContent = draft.audio ? '🎤 อัดใหม่' : '🎤 เริ่มอัด';
+  setLabel($('record'), 'mic', draft.audio ? 'อัดเสียงใหม่' : 'อัดเสียง');
 }
 
 $('record').addEventListener('click', async () => {
@@ -284,7 +340,7 @@ $('record').addEventListener('click', async () => {
         renderBusy();
       },
     });
-    $('record').textContent = '⏹ หยุดอัด';
+    setLabel($('record'), 'stop', 'หยุดอัด');
     $('record').classList.add('active');
     // The user may have left while the permission prompt was open.
     if (current !== 'item') stopRecording();
@@ -337,8 +393,8 @@ $('save').addEventListener('click', async () => {
 
 $('discard').addEventListener('click', async () => {
   const editing = Boolean(draft.replaces);
-  const hasContent = draft.photos.length || draft.audio || $('note').value.trim();
-  if (!editing && hasContent && !await confirmDelete('ลบรายการที่กำลังทำอยู่ไหม')) return;
+  draft.note = $('note').value;
+  if (!editing && hasContent() && !await confirmDelete('ลบรายการที่กำลังทำอยู่ไหม')) return;
   await resetDraft();
   go(editing ? 'cart' : 'home');
 });
@@ -356,19 +412,27 @@ function itemSummary(item, index, place) {
     picture.alt = 'รูปรายการที่ ' + (index + 1);
   } else {
     picture = document.createElement('div');
-    picture.className = 'icon';
-    picture.textContent = item.audio ? '🎤' : '📝';
+    picture.className = 'blank';
+    picture.append(icon(item.audio ? 'mic' : 'note'));
   }
   const text = document.createElement('div');
   const count = document.createElement('p');
   count.className = 'count';
-  count.textContent = `จำนวน ${item.qty}` + (item.audio ? ' 🔊' : '');
+  count.textContent = `${item.qty} ชิ้น`;
   const note = document.createElement('p');
   note.textContent = item.note;
   text.append(count, note);
+  if (item.audio) {
+    const voice = document.createElement('p');
+    voice.className = 'voice';
+    voice.append(icon('mic'), 'มีเสียงพูด');
+    text.append(voice);
+  }
   if (item.status) {
+    const name = STATUSES[item.status] ? item.status : 'pending';
     const status = document.createElement('p');
-    status.textContent = STATUS_TEXT[item.status] || STATUS_TEXT.pending;
+    status.className = 'state ' + name;
+    status.append(icon(STATUSES[name].icon), STATUSES[name].text);
     text.append(status);
   }
   summary.append(picture, text);
@@ -380,32 +444,23 @@ function cartRow(item, index) {
   const summary = itemSummary(item, index, 'cart');
   const actions = document.createElement('div');
   actions.className = 'actions';
-  const edit = document.createElement('button');
-  edit.type = 'button';
-  edit.className = 'secondary';
-  edit.textContent = '✏️ แก้ไข';
+  const edit = makeButton('secondary', 'edit', 'แก้ไข', () => editItem(item));
   edit.setAttribute('aria-label', 'แก้ไขรายการที่ ' + (index + 1));
-  edit.addEventListener('click', () => editItem(item));
-  const remove = document.createElement('button');
-  remove.type = 'button';
-  remove.className = 'secondary';
-  remove.textContent = '🗑️ ลบ';
-  remove.setAttribute('aria-label', 'ลบรายการที่ ' + (index + 1));
-  remove.addEventListener('click', async () => {
+  const remove = makeButton('secondary', 'trash', 'ลบ', async () => {
     if (!await confirmDelete('ลบรายการนี้ไหม')) return;
     await removeItem(item.id);
     await stopWaiting();
     if (draft.replaces === item.id) await resetDraft();
     await show();
   });
+  remove.setAttribute('aria-label', 'ลบรายการที่ ' + (index + 1));
   actions.append(edit, remove);
   row.append(summary, actions);
   return row;
 }
 
 async function editItem(item) {
-  const unsaved = draft.photos.length || draft.audio || draft.note;
-  if (unsaved && draft.replaces !== item.id && !await confirmDelete('มีรายการที่ทำค้างไว้ ลบรายการนั้นไหม')) return;
+  if (hasContent() && draft.replaces !== item.id && !await confirmDelete('มีรายการที่ทำค้างไว้ ลบรายการนั้นไหม')) return;
   if (draft.replaces !== item.id) {
     await resetDraft();
     draft = {
@@ -421,8 +476,8 @@ async function renderCart() {
   resetUrls('cart');
   $('cartList').replaceChildren(...items.map(cartRow));
   $('cartEmpty').hidden = items.length > 0;
-  $('send').hidden = !items.length;
-  $('send').textContent = `📤 ส่งทั้งหมด ${items.length} รายการ`;
+  $('sendBar').hidden = !items.length;
+  setLabel($('send'), 'send', `ส่งทั้งหมด ${items.length} รายการ`);
   if (!sending && !await isWaiting()) setStatus('sendStatus', '');
 }
 
@@ -449,7 +504,8 @@ async function send() {
     });
     await setWaiting(false);
     setStatus('sendStatus', '');
-    $('sentDetail').textContent = `${sent} รายการ` + (orderNos.length ? ` · เลขที่ ${orderNos.join(', ')}` : '');
+    $('sentPlates').replaceChildren(...orderNos.map(plate));
+    $('sentDetail').textContent = `ส่งไป ${sent} รายการ ดูได้ที่เมนู "ที่ขอไว้"`;
     lockCart(false);
     if (draft.replaces) await resetDraft();
     go('sent');
@@ -482,13 +538,13 @@ const dateFormat = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'sh
 async function askAgain(item, button) {
   button.disabled = true;
   if (await countItems() >= MAX_ITEMS) {
-    button.textContent = 'ตะกร้าเต็มแล้ว';
+    setLabel(button, 'cross', 'ตะกร้าเต็มแล้ว');
     return;
   }
   const { id, status, addedAt, uploaded, ...copy } = item;
   await saveItem(copy);
   await stopWaiting();
-  button.textContent = '✔ ใส่ตะกร้าแล้ว';
+  setLabel(button, 'check', 'ใส่ตะกร้าแล้ว');
   await renderCount();
 }
 
@@ -497,28 +553,26 @@ function historyOrder(order, isOpen) {
   box.dataset.id = order.id;
   box.open = isOpen;
   const title = document.createElement('summary');
-  title.textContent = 'เลขที่ ' + order.orderNo;
+  const about = document.createElement('span');
+  title.append(plate(order.orderNo), about);
   const received = order.items.filter((i) => i.status === 'received').length;
   const missing = order.items.filter((i) => i.status === 'not_found').length;
   [
     dateFormat.format(order.sentAt),
-    `ได้แล้ว ${received} จาก ${order.items.length}` + (missing ? ` · หาไม่ได้ ${missing}` : ''),
-  ].forEach((line) => {
-    const small = document.createElement('small');
-    small.textContent = line;
-    title.append(small);
+    `ได้แล้ว ${received} จาก ${order.items.length}`,
+    missing ? `หาไม่ได้ ${missing}` : '',
+  ].filter(Boolean).forEach((line) => {
+    const text = document.createElement('span');
+    text.textContent = line;
+    about.append(text);
   });
   const list = document.createElement('ul');
-  list.className = 'orderItems';
+  list.className = 'rows';
   list.append(...order.items.map((item, index) => {
     const row = document.createElement('li');
-    const again = document.createElement('button');
-    again.type = 'button';
-    again.className = 'secondary';
-    again.textContent = '🔁 ขออีกครั้ง';
-    again.addEventListener('click', () => askAgain(item, again).catch((err) => {
+    const again = makeButton('secondary', 'again', 'ขออีกครั้ง', (button) => askAgain(item, button).catch((err) => {
       console.error(err);
-      again.textContent = 'บันทึกไม่ได้ พื้นที่ในเครื่องอาจเต็ม';
+      setLabel(button, 'cross', 'บันทึกไม่ได้ พื้นที่ในเครื่องอาจเต็ม');
     }));
     row.append(itemSummary(item, index, 'history'), again);
     return row;
