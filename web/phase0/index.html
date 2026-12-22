@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; manifest-src 'self'; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1f5f4a">
+<title>ทดสอบเครื่อง</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>ทดสอบเครื่อง</h1>
+  <p id="mode"></p>
+
+  <section>
+    <h2>ลิงก์ Apps Script</h2>
+    <label for="api">วางลิงก์ที่ลงท้ายด้วย /exec</label>
+    <input id="api" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec">
+    <button id="saveApi" type="button">บันทึกลิงก์</button>
+    <p id="apiStatus" class="status" role="status"></p>
+  </section>
+
+  <section>
+    <h2>1. พูดแล้วพิมพ์</h2>
+    <button id="speech" type="button">🗣️ เริ่มพูด</button>
+    <label for="speechText">ข้อความที่ได้</label>
+    <textarea id="speechText" rows="3"></textarea>
+    <p id="speechStatus" class="status" role="status"></p>
+  </section>
+
+  <section>
+    <h2>2. บันทึกเสียง</h2>
+    <button id="record" type="button">🎤 เริ่มอัด</button>
+    <audio id="player" controls hidden></audio>
+    <button id="sendAudio" type="button" disabled>ส่งเสียง</button>
+    <p id="audioStatus" class="status" role="status"></p>
+  </section>
+
+  <section>
+    <h2>3. ถ่ายรูป</h2>
+    <label class="button" for="photo">📷 ถ่ายรูปอะไหล่</label>
+    <input id="photo" class="visually-hidden" type="file" accept="image/*" capture="environment">
+    <img id="preview" alt="รูปที่ถ่าย" hidden>
+    <button id="sendPhoto" type="button" disabled>ส่งรูป</button>
+    <p id="photoStatus" class="status" role="status"></p>
+  </section>
+
+  <section>
+    <h2>4. ส่งผลทดสอบ</h2>
+    <p>กดหลังทำข้อ 1-3 แล้ว</p>
+    <button id="sendReport" type="button">ส่งผลเข้า Telegram</button>
+    <p id="reportStatus" class="status" role="status"></p>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
