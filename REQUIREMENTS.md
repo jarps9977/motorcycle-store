@@ -157,8 +157,8 @@
                ▼
 ┌──────────────────────────────┐
 │ Google Apps Script Web App   │  secret ใน Script Properties
-│  doPost  : รับ order / webhook│
-│  doGet   : ดึงสถานะ order     │
+│  doPost  : order / สถานะ /    │
+│            webhook           │
 ├──────────────────────────────┤
 │ → Google Drive  (รูป, เสียง)  │
 │ → Google Sheet  (DB)          │
@@ -189,7 +189,6 @@
 | client_order_id | string (UUID) | idempotency |
 | created_at | datetime | |
 | item_count | number | |
-| upload_state | enum | `uploading` / `complete` |
 | tg_message_id | number | ข้อความสรุป |
 
 สถานะ order คำนวณจากสถานะของ item ไม่เก็บซ้ำ
@@ -204,14 +203,19 @@
 | note | string | ≤ 300 ตัวอักษร |
 | image_file_ids | string | Drive file ID คั่นด้วย `,` |
 | audio_file_id | string | Drive file ID |
-| client_item_id | string (UUID) | idempotency |
+| client_item_id | string (UUID) | idempotency; แก้รายการแล้วได้ ID ใหม่ |
+| tg_status | enum | สถานะที่ปุ่มใน Telegram แสดงอยู่ |
+| sent_attachments | number | จำนวนรูปที่ 2-3 และเสียงที่ส่งเข้า Telegram แล้ว |
+| attempts | number | จำนวนครั้งที่ส่งเข้า Telegram ไม่สำเร็จ (สูงสุด 5) |
 | status | enum | `pending` / `ordered` / `received` / `not_found` |
 | status_updated_at | datetime | |
 | tg_message_id | number | ว่าง = ยังไม่ได้ส่งเข้า Telegram |
 | vision_label | string | best guess จาก Vision |
 | shopee_links | string | ลิงก์คั่นด้วย `\n` |
 
-**Drive folder:** `motorcycle-store/<yyyy-mm>/<order_no>/`
+`order_no` ว่าง = อัปโหลดแล้วแต่ยังไม่ได้ปิด order
+
+**Drive folder:** `<DRIVE_FOLDER_ID>/<yyyy-mm>/` (ยังไม่รู้เลข order ตอนอัปโหลด)
 
 ---
 
@@ -219,7 +223,7 @@
 
 | ความเสี่ยง | CWE | มาตรการ |
 |---|---|---|
-| ใครรู้ URL ก็ส่ง order ได้ | CWE-306 | rate limit รวมทั้งระบบ: ≤ 20 order/ชม. (`CacheService`), ≤ 100/วัน (Script Properties เพราะ cache อยู่ได้สูงสุด 6 ชม.), honeypot field. ลด spam ได้แต่กันคนนอกไม่ได้ทั้งหมด |
+| ใครรู้ URL ก็ส่ง order ได้ | CWE-306 | rate limit รวมทั้งระบบ: ≤ 20 order/ชม. (`CacheService`), ≤ 100/วัน (Script Properties เพราะ cache อยู่ได้สูงสุด 6 ชม.), อัปโหลด ≤ 300 รายการ/ชม. ลด spam ได้แต่กันคนนอกไม่ได้ทั้งหมด |
 | ข้อความขึ้นต้นด้วย `=` `+` `-` `@` กลายเป็นสูตรใน Sheet | CWE-1236 | บันทึก note เป็น plain text เสมอ |
 | อัปโหลดไฟล์อันตราย | CWE-434 | รับเฉพาะ `image/jpeg`, `image/png`, `image/webp`, `audio/webm`, `audio/mp4`, `audio/ogg`; ตรวจ magic bytes; จำกัดขนาด |
 | Input ไม่ถูกต้อง | CWE-20 | validate qty (1–99), จำนวนรายการ (≤ 30), ความยาว note, จำนวนไฟล์ |
@@ -229,8 +233,8 @@
 | Race condition เลข order | CWE-362 | `LockService.getScriptLock()` |
 | Vision API key ถูกใช้ผิด | — | restrict API key เฉพาะ Cloud Vision API, ตั้ง quota / budget alert ใน GCP |
 | Error รั่วข้อมูลภายใน | — | ตอบ client เป็นข้อความกลาง ๆ, log รายละเอียดฝั่ง Apps Script เท่านั้น |
-| คนนอกดู order ของร้าน | CWE-862 | `doGet` คืนเฉพาะ order ที่ส่ง `clientOrderId` ตรงกัน ไม่มี endpoint แสดงทั้งหมด |
-| รูปเป็น public link | — | แชร์ "Anyone with the link" เฉพาะไฟล์รูป (จำเป็นสำหรับ Lens / แสดงผล); เสียงไม่ต้อง public |
+| คนนอกดู order ของร้าน | CWE-862 | คืนเฉพาะสถานะของ order ที่ส่ง `clientOrderId` ตรงกัน ไม่มี endpoint แสดงทั้งหมด; รูปในหน้า "ที่ขอไว้" มาจากเครื่องตัวเอง |
+| รูปเป็น public link | — | แชร์ "Anyone with the link" เฉพาะรูปแรกของแต่ละรายการ (จำเป็นสำหรับ Lens); รูปอื่นและเสียงเป็นส่วนตัว |
 
 ---
 
@@ -243,7 +247,7 @@
 | `TG_WEBHOOK_KEY` | random string แยก webhook request |
 | `VISION_API_KEY` | Google Cloud Vision API key (restricted) |
 | `VISION_MONTHLY_LIMIT` | เพดานเรียก Vision/เดือน (default 900) |
-| `SHEET_ID` | Google Sheet ID |
+| `SHEET_ID` | Google Sheet ID (`setup` สร้างและใส่ให้เอง) |
 | `DRIVE_FOLDER_ID` | Drive root folder |
 
 **Frontend config (public, ไม่ใช่ secret):** `APPS_SCRIPT_URL`
@@ -265,14 +269,13 @@ motorcycle-store/
 │  │  ├─ camera.js     # capture + resize
 │  │  ├─ voice.js      # MediaRecorder + SpeechRecognition
 │  │  ├─ cart.js       # IndexedDB cart / outbox
-│  │  └─ api.js        # Apps Script client
+│  │  ├─ api.js        # Apps Script client
+│  │  └─ config.js     # ลิงก์ /exec
 │  └─ icons/
-├─ apps-script/                   # deploy ด้วย clasp หรือ copy-paste
-│  ├─ Code.gs          # doPost / doGet router
-│  ├─ Orders.gs
-│  ├─ Telegram.gs
-│  ├─ Vision.gs
-│  └─ Security.gs      # validation / rate limit
+├─ apps-script/
+│  ├─ Code.gs          # backend ไฟล์เดียว เพื่อให้คัดลอกไปวางง่าย
+│  └─ Phase0.gs        # โค้ดทดสอบ Phase 0
+├─ docs/                          # ขั้นตอนติดตั้งแต่ละ phase
 ├─ REQUIREMENTS.md
 └─ README.md                      # ขั้นตอน setup
 ```

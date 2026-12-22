@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'self'">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1f5f4a">
+<meta name="apple-mobile-web-app-title" content="สั่งอะไหล่">
+<title>สั่งอะไหล่</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main>
+  <section id="screen-home" hidden>
+    <h1 tabindex="-1">สั่งอะไหล่</h1>
+    <button id="add" class="big" type="button">+ เพิ่มอะไหล่</button>
+    <p id="homeStatus" class="status" role="status"></p>
+  </section>
+
+  <section id="screen-item" hidden>
+    <h1 id="itemTitle" tabindex="-1">เพิ่มอะไหล่</h1>
+    <p>ใส่อย่างใดอย่างหนึ่งก็พอ</p>
+
+    <div class="group">
+      <h2>รูป</h2>
+      <div id="photos" class="photos"></div>
+      <label class="button" for="photo" id="photoLabel">📷 ถ่ายรูป</label>
+      <input id="photo" class="visually-hidden" type="file" accept="image/*" capture="environment">
+      <p id="photoStatus" class="status" role="status"></p>
+    </div>
+
+    <div class="group">
+      <h2>ข้อความ</h2>
+      <label for="note">พิมพ์ หรือพูดให้เครื่องพิมพ์</label>
+      <textarea id="note" rows="3" maxlength="300"></textarea>
+      <button id="keyboard" type="button">⌨️ พูดผ่านคีย์บอร์ด</button>
+      <button id="speech" class="secondary" type="button">🗣️ เริ่มพูด</button>
+      <p id="speechStatus" class="status" role="status"></p>
+    </div>
+
+    <div class="group">
+      <h2>เสียง</h2>
+      <button id="record" type="button">🎤 เริ่มอัด</button>
+      <audio id="player" controls hidden></audio>
+      <button id="removeAudio" class="secondary" type="button" hidden>🗑️ ลบเสียง</button>
+      <p id="audioStatus" class="status" role="status"></p>
+      <details id="micSteps" hidden>
+        <summary>วิธีเปิดไมค์</summary>
+        <p>iPhone: การตั้งค่า → แอป → Safari → ไมโครโฟน → อนุญาต</p>
+        <p>Android: กดไอคอนหน้าที่อยู่เว็บ → สิทธิ์ → ไมโครโฟน → อนุญาต</p>
+        <p>เสร็จแล้วเปิดหน้านี้ใหม่</p>
+      </details>
+    </div>
+
+    <div class="group">
+      <h2 id="qtyLabel">จำนวน</h2>
+      <div class="qty" role="group" aria-labelledby="qtyLabel">
+        <button id="minus" type="button" aria-label="ลดจำนวน">−</button>
+        <output id="qty">1</output>
+        <button id="plus" type="button" aria-label="เพิ่มจำนวน">+</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <button id="save" class="big" type="button">✔ ใส่ตะกร้า</button>
+      <p id="itemStatus" class="status" role="status"></p>
+      <button id="discard" class="secondary" type="button">ไม่เอารายการนี้</button>
+    </div>
+  </section>
+
+  <section id="screen-cart" hidden>
+    <h1 tabindex="-1">ตะกร้า</h1>
+    <p id="cartEmpty">ยังไม่มีรายการ</p>
+    <ul id="cartList"></ul>
+    <button id="addMore" class="secondary" type="button">+ เพิ่มอะไหล่</button>
+    <button id="send" class="big" type="button">📤 ส่งทั้งหมด</button>
+    <p id="sendStatus" class="status" role="status"></p>
+  </section>
+
+  <section id="screen-history" hidden>
+    <h1 tabindex="-1">ที่ขอไว้</h1>
+    <p id="historyEmpty">ยังไม่เคยส่งรายการ</p>
+    <p id="historyStatus" class="status" role="status"></p>
+    <div id="historyList"></div>
+  </section>
+
+  <section id="screen-sent" class="sent" hidden>
+    <p class="tick" aria-hidden="true">✅</p>
+    <h1 tabindex="-1">ส่งแล้ว</h1>
+    <p id="sentDetail"></p>
+    <button id="sentHome" class="big" type="button">🏠 กลับหน้าแรก</button>
+  </section>
+</main>
+
+<nav aria-label="เมนู">
+  <a href="#home" id="navHome"><span aria-hidden="true">🏠</span> หน้าแรก</a>
+  <a href="#cart" id="navCart"><span aria-hidden="true">🧺</span> ตะกร้า <b id="badge" hidden></b></a>
+  <a href="#history" id="navHistory"><span aria-hidden="true">📋</span> ที่ขอไว้</a>
+</nav>
+
+<dialog id="confirm" aria-labelledby="confirmText">
+  <p id="confirmText"></p>
+  <form method="dialog">
+    <button value="yes" class="danger">ลบ</button>
+    <button value="no" class="secondary" autofocus>ไม่ลบ</button>
+  </form>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
