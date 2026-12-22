@@ -11,7 +11,7 @@ const RETRY_MS = 30000;
 const SCREENS = ['home', 'item', 'cart', 'history', 'sent'];
 const STATUSES = {
   pending: { icon: 'clock', text: 'รอสั่ง' },
-  ordered: { icon: 'basket', text: 'สั่งแล้ว' },
+  ordered: { icon: 'box', text: 'สั่งแล้ว' },
   received: { icon: 'check', text: 'ได้ของแล้ว' },
   not_found: { icon: 'cross', text: 'หาไม่ได้' },
 };
@@ -55,10 +55,10 @@ function makeButton(className, iconName, text, onClick) {
   return button;
 }
 
-// Order numbers look like a motorcycle plate, so they are easy to read out on the phone.
-function plate(orderNo) {
+// Large, so the number is easy to read out on the phone.
+function orderNumber(orderNo) {
   const box = document.createElement('span');
-  box.className = 'plate';
+  box.className = 'orderNumber';
   const caption = document.createElement('small');
   caption.textContent = 'เลขที่';
   const number = document.createElement('b');
@@ -102,7 +102,7 @@ async function show() {
   const wanted = location.hash.slice(1);
   let screen = SCREENS.includes(wanted) ? wanted : 'home';
   if (sending) screen = 'cart';
-  if (screen === 'sent' && !$('sentPlates').childElementCount) screen = 'home';
+  if (screen === 'sent' && !$('sentNumbers').childElementCount) screen = 'home';
   if (current === 'item' && screen !== 'item') stopMic();
   const changed = screen !== current;
   current = screen;
@@ -132,8 +132,6 @@ async function renderCount() {
   $('shutter').disabled = $('add').disabled = $('addMore').disabled = sending || (full && !draft.replaces);
   $('shutterText').textContent = unfinished ? 'ทำรายการที่ค้างไว้ต่อ' : 'ถ่ายรูปอะไหล่';
   $('add').hidden = unfinished;
-  $('toCart').hidden = !count;
-  setLabel($('toCart'), 'basket', `ในตะกร้ามี ${count} รายการ ไปส่ง`);
   setStatus('homeStatus', full ? `ตะกร้าเต็ม ${MAX_ITEMS} รายการแล้ว ส่งก่อนแล้วค่อยเพิ่ม` : '');
 }
 
@@ -147,7 +145,6 @@ $('shutter').addEventListener('click', () => {
   else $('photo').click();
 });
 $('takePhoto').addEventListener('click', () => $('photo').click());
-$('toCart').addEventListener('click', () => go('cart'));
 $('add').addEventListener('click', () => go('item'));
 $('addMore').addEventListener('click', () => go('item'));
 $('sentHome').addEventListener('click', () => go('home'));
@@ -444,9 +441,9 @@ function cartRow(item, index) {
   const summary = itemSummary(item, index, 'cart');
   const actions = document.createElement('div');
   actions.className = 'actions';
-  const edit = makeButton('secondary', 'edit', 'แก้ไข', () => editItem(item));
+  const edit = makeButton('plain', 'edit', 'แก้ไข', () => editItem(item));
   edit.setAttribute('aria-label', 'แก้ไขรายการที่ ' + (index + 1));
-  const remove = makeButton('secondary', 'trash', 'ลบ', async () => {
+  const remove = makeButton('plain remove', 'trash', 'ลบ', async () => {
     if (!await confirmDelete('ลบรายการนี้ไหม')) return;
     await removeItem(item.id);
     await stopWaiting();
@@ -476,6 +473,7 @@ async function renderCart() {
   resetUrls('cart');
   $('cartList').replaceChildren(...items.map(cartRow));
   $('cartEmpty').hidden = items.length > 0;
+  $('cartCount').textContent = items.length ? `${items.length} รายการ` : '';
   $('sendBar').hidden = !items.length;
   setLabel($('send'), 'send', `ส่งทั้งหมด ${items.length} รายการ`);
   if (!sending && !await isWaiting()) setStatus('sendStatus', '');
@@ -504,7 +502,7 @@ async function send() {
     });
     await setWaiting(false);
     setStatus('sendStatus', '');
-    $('sentPlates').replaceChildren(...orderNos.map(plate));
+    $('sentNumbers').replaceChildren(...orderNos.map(orderNumber));
     $('sentDetail').textContent = `ส่งไป ${sent} รายการ ดูได้ที่เมนู "ที่ขอไว้"`;
     lockCart(false);
     if (draft.replaces) await resetDraft();
@@ -553,24 +551,28 @@ function historyOrder(order, isOpen) {
   box.dataset.id = order.id;
   box.open = isOpen;
   const title = document.createElement('summary');
-  const about = document.createElement('span');
-  title.append(plate(order.orderNo), about);
   const received = order.items.filter((i) => i.status === 'received').length;
   const missing = order.items.filter((i) => i.status === 'not_found').length;
-  [
-    dateFormat.format(order.sentAt),
-    `ได้แล้ว ${received} จาก ${order.items.length}`,
-    missing ? `หาไม่ได้ ${missing}` : '',
-  ].filter(Boolean).forEach((line) => {
-    const text = document.createElement('span');
-    text.textContent = line;
-    about.append(text);
-  });
+  const about = document.createElement('span');
+  const number = document.createElement('b');
+  number.textContent = 'เลขที่ ' + order.orderNo;
+  const date = document.createElement('small');
+  date.textContent = dateFormat.format(order.sentAt);
+  about.append(number, date);
+  const result = document.createElement('span');
+  result.className = 'result';
+  result.textContent = `ได้แล้ว ${received} จาก ${order.items.length}` + (missing ? `\nหาไม่ได้ ${missing}` : '');
+  const bar = document.createElement('progress');
+  bar.max = order.items.length;
+  bar.value = received;
+  // The text beside it already says the same thing.
+  bar.setAttribute('aria-hidden', 'true');
+  title.append(about, result, bar);
   const list = document.createElement('ul');
   list.className = 'rows';
   list.append(...order.items.map((item, index) => {
     const row = document.createElement('li');
-    const again = makeButton('secondary', 'again', 'ขออีกครั้ง', (button) => askAgain(item, button).catch((err) => {
+    const again = makeButton('plain again', 'again', 'ขออีกครั้ง', (button) => askAgain(item, button).catch((err) => {
       console.error(err);
       setLabel(button, 'cross', 'บันทึกไม่ได้ พื้นที่ในเครื่องอาจเต็ม');
     }));
@@ -583,16 +585,20 @@ function historyOrder(order, isOpen) {
 
 async function renderHistory() {
   const orders = await listHistory();
+  const isFirst = !$('historyList').childElementCount;
   const open = new Set(Array.from($('historyList').querySelectorAll('details[open]'), (el) => el.dataset.id));
   resetUrls('history');
-  $('historyList').replaceChildren(...orders.map((order) => historyOrder(order, open.has(order.id))));
+  $('historyList').replaceChildren(...orders.map((order, index) => (
+    historyOrder(order, isFirst ? index === 0 : open.has(order.id))
+  )));
   $('historyEmpty').hidden = orders.length > 0;
   return orders.length;
 }
 
 async function showHistory() {
   if (!await renderHistory()) return;
-  setStatus('historyStatus', 'กำลังดูสถานะล่าสุด...');
+  setStatus('historyStatus', '');
+  setLabel($('historyStatus'), 'again', 'กำลังดูสถานะล่าสุด...');
   // Not awaited: saved statuses are shown while the new ones load.
   refreshHistory().then(async () => {
     if (current === 'history') await renderHistory();
