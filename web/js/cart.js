@@ -2,6 +2,7 @@ import { fetchStatuses, finishOrder, uploadItem } from './api.js';
 
 export const MAX_ITEMS = 30;
 const MAX_HISTORY = 30;
+const FINISH_RETRY_MS = 3000;
 
 let dbPromise = null;
 
@@ -147,6 +148,18 @@ export async function refreshHistory() {
 
 // ---------- Send ----------
 
+// The server may have stored the order even though the reply failed or got lost.
+// Asking again with the same ID returns that order instead of creating another.
+async function finishWithRetry(id, itemIds) {
+  try {
+    return await finishOrder(id, itemIds);
+  } catch (err) {
+    console.error(err);
+    await new Promise((resolve) => { setTimeout(resolve, FINISH_RETRY_MS); });
+    return finishOrder(id, itemIds);
+  }
+}
+
 // Safe to call again after any failure: finished steps are skipped here or on the server.
 export async function sendCart(onProgress) {
   const orderNos = [];
@@ -163,7 +176,7 @@ export async function sendCart(onProgress) {
     }
 
     const id = await orderId();
-    const result = await finishOrder(id, items.map((i) => i.id));
+    const result = await finishWithRetry(id, items.map((i) => i.id));
     if (result.missing) {
       await setUploaded(result.missing, false);
       continue;

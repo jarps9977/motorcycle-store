@@ -185,13 +185,22 @@ function finishOrder_(body) {
   });
 
   if (!result.created) return result;
-  const order = readRows_('orders').find((o) => o.order_no === result.orderNo);
-  sendSummary_(order, readRows_('items'));
+  // The order is stored: a failure from here on must not make it look unsent.
+  try {
+    const order = readRows_('orders').find((o) => o.order_no === result.orderNo);
+    sendSummary_(order, readRows_('items'));
+  } catch (err) {
+    console.error(err);
+  }
   try {
     scheduleDelivery_(1000);
   } catch (err) {
     console.error(err);
-    deliverPending();
+    try {
+      deliverPending();
+    } catch (deliveryErr) {
+      console.error(deliveryErr);
+    }
   }
   return { orderNo: result.orderNo, itemIds: result.itemIds };
 }
@@ -476,10 +485,21 @@ function scheduleDelivery_(delayMs) {
   ScriptApp.newTrigger('deliverPending').timeBased().after(delayMs).create();
 }
 
+// Best effort: another run may delete the same trigger first, and an extra one is harmless.
 function clearTriggers_(handler) {
-  ScriptApp.getProjectTriggers()
-    .filter((t) => t.getHandlerFunction() === handler)
-    .forEach((t) => ScriptApp.deleteTrigger(t));
+  try {
+    ScriptApp.getProjectTriggers()
+      .filter((t) => t.getHandlerFunction() === handler)
+      .forEach((t) => {
+        try {
+          ScriptApp.deleteTrigger(t);
+        } catch (err) {
+          console.error(err);
+        }
+      });
+  } catch (err) {
+    console.error(err);
+  }
 }
 
 // ---------- Photo search (optional, needs VISION_API_KEY) ----------
