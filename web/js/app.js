@@ -8,7 +8,8 @@ import { askForMic, canRecognize, canRecord, micHelp, recognize, record } from '
 const MAX_PHOTOS = 3;
 const MAX_NOTE = 300;
 const RETRY_MS = 30000;
-const SCREENS = ['home', 'item', 'cart', 'history', 'sent'];
+const SCREENS = ['home', 'item', 'cart', 'history', 'order', 'sent'];
+const ROW_GAP = 8;
 const STATUSES = {
   pending: { icon: 'clock', text: 'รอสั่ง' },
   ordered: { icon: 'box', text: 'สั่งแล้ว' },
@@ -92,6 +93,7 @@ function urlFor(place, blob) {
 // ---------- Screens ----------
 
 let current = '';
+let openOrder = '';
 
 function go(screen) {
   if (location.hash === '#' + screen) show();
@@ -103,6 +105,7 @@ async function show() {
   let screen = SCREENS.includes(wanted) ? wanted : 'home';
   if (sending) screen = 'cart';
   if (screen === 'sent' && !$('sentNumbers').childElementCount) screen = 'home';
+  if (screen === 'order' && !openOrder) screen = 'history';
   if (current === 'item' && screen !== 'item') stopMic();
   const changed = screen !== current;
   current = screen;
@@ -110,12 +113,13 @@ async function show() {
   document.querySelector('nav').hidden = screen === 'item';
   SCREENS.forEach((name) => { $('screen-' + name).hidden = name !== screen; });
   [['navHome', 'home'], ['navCart', 'cart'], ['navHistory', 'history']].forEach(([id, name]) => {
-    if (screen === name) $(id).setAttribute('aria-current', 'page');
+    if (screen === name || (screen === 'order' && name === 'history')) $(id).setAttribute('aria-current', 'page');
     else $(id).removeAttribute('aria-current');
   });
   if (screen === 'item') renderItem();
   if (screen === 'cart') await renderCart();
   if (screen === 'history') await showHistory();
+  if (screen === 'order') await renderOrder();
   await renderCount();
   if (changed) {
     scrollTo(0, 0);
@@ -145,14 +149,91 @@ $('shutter').addEventListener('click', () => {
   else $('photo').click();
 });
 $('takePhoto').addEventListener('click', () => $('photo').click());
-$('add').addEventListener('click', () => go('item'));
-$('addMore').addEventListener('click', () => go('item'));
+$('add').addEventListener('click', () => {
+  selectTab('more');
+  go('item');
+});
+$('addMore').addEventListener('click', () => {
+  selectTab('photo');
+  go('item');
+});
 $('sentHome').addEventListener('click', () => go('home'));
+$('orderBack').addEventListener('click', () => go('history'));
+
+// ---------- Pages ----------
+
+// Long lists are split into pages that fit the screen, so nothing needs scrolling.
+const pagers = {};
+
+['cart', 'history', 'order'].forEach((name) => {
+  const turn = (step) => {
+    pagers[name].page += step;
+    layoutPage(name);
+  };
+  const previous = makeButton('secondary', 'back', 'ก่อนหน้า', () => turn(-1));
+  const next = makeButton('secondary', 'next', 'ถัดไป', () => turn(1));
+  next.append(next.firstChild);
+  const label = document.createElement('span');
+  label.setAttribute('role', 'status');
+  $(name + 'Pager').append(previous, label, next);
+  pagers[name] = { rows: [], page: 0, height: 0, previous, next, label };
+  // The space changes with rotation, the browser toolbar and status messages.
+  new ResizeObserver(() => {
+    const height = $(name + 'List').clientHeight;
+    if (height && height !== pagers[name].height) layoutPage(name);
+  }).observe($(name + 'List'));
+});
+
+function showRows(name, rows) {
+  pagers[name].rows = rows;
+  $(name + 'List').hidden = !rows.length;
+  layoutPage(name);
+}
+
+function layoutPage(name) {
+  const pager = pagers[name];
+  const { rows } = pager;
+  const list = $(name + 'List');
+  const bar = $(name + 'Pager');
+  bar.hidden = true;
+  list.replaceChildren(...rows);
+  const rowHeight = Math.max(1, ...rows.map((row) => row.offsetHeight)) + ROW_GAP;
+  const fit = () => Math.max(1, Math.floor((list.clientHeight + ROW_GAP) / rowHeight));
+  let size = fit();
+  if (rows.length > size) {
+    bar.hidden = false;
+    size = fit();
+  }
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  pager.page = Math.min(Math.max(pager.page, 0), pages - 1);
+  list.replaceChildren(...rows.slice(pager.page * size, (pager.page + 1) * size));
+  list.scrollTop = 0;
+  pager.label.textContent = `หน้า ${pager.page + 1}/${pages}`;
+  pager.previous.disabled = pager.page === 0;
+  pager.next.disabled = pager.page === pages - 1;
+  pager.height = list.clientHeight;
+  if (name === 'cart' && sending) lockCart(true);
+}
 
 // ---------- Item ----------
 
 let draftTimer = 0;
 let draftQueue = Promise.resolve();
+let itemTab = 'photo';
+
+function selectTab(name) {
+  itemTab = name;
+  [['tabPhoto', 'panelPhoto', 'photo'], ['tabMore', 'panelMore', 'more']].forEach(([tab, panel, key]) => {
+    $(tab).setAttribute('aria-selected', String(key === name));
+    $(panel).hidden = key !== name;
+  });
+  // The stop button is on the other tab, so recording must not go on unseen.
+  if (name !== 'more') stopMic();
+}
+
+$('tabPhoto').addEventListener('click', () => selectTab('photo'));
+$('tabMore').addEventListener('click', () => selectTab('more'));
+$('micSteps').addEventListener('click', () => $('micDialog').showModal());
 
 // Android may close the page while the camera is open, so every change is stored.
 function storeDraft() {
@@ -209,13 +290,16 @@ function renderPhotos() {
     return box;
   }));
   const count = draft.photos.length;
-  setLabel($('takePhoto'), 'camera', count >= MAX_PHOTOS ? `ครบ ${MAX_PHOTOS} รูปแล้ว` : count ? 'ถ่ายอีกมุม' : 'ถ่ายรูป');
+  // Three photos fill the row, so there is no room or need for the button.
+  $('takePhoto').hidden = count >= MAX_PHOTOS;
+  setLabel($('takePhoto'), 'camera', count ? 'ถ่ายอีกมุม' : 'ถ่ายรูป');
 }
 
 $('photo').addEventListener('change', async () => {
   const file = $('photo').files[0];
   if (!file) return;
   photoBusy = true;
+  selectTab('photo');
   if (current !== 'item') go('item');
   setStatus('photoStatus', 'กำลังเตรียมรูป...');
   renderBusy();
@@ -301,6 +385,8 @@ $('speech').addEventListener('click', async () => {
     },
   });
   if (!done) stopSpeech = stop;
+  // The user may have left while the permission prompt was open.
+  if (current !== 'item' || itemTab !== 'more') stopMic();
   renderBusy();
 });
 
@@ -340,7 +426,7 @@ $('record').addEventListener('click', async () => {
     setLabel($('record'), 'stop', 'หยุดอัด');
     $('record').classList.add('active');
     // The user may have left while the permission prompt was open.
-    if (current !== 'item') stopRecording();
+    if (current !== 'item' || itemTab !== 'more') stopMic();
   } catch (err) {
     micBusy = false;
     showMicError('audioStatus', err);
@@ -378,6 +464,8 @@ $('save').addEventListener('click', async () => {
   $('save').disabled = true;
   try {
     await saveItem(draft);
+    // A new item is last in the cart, so open the page that shows it.
+    if (!draft.replaces) pagers.cart.page = Infinity;
     await stopWaiting();
     await resetDraft();
     go('cart');
@@ -417,6 +505,7 @@ function itemSummary(item, index, place) {
   count.className = 'count';
   count.textContent = `${item.qty} ชิ้น`;
   const note = document.createElement('p');
+  note.className = 'note';
   note.textContent = item.note;
   text.append(count, note);
   if (item.audio) {
@@ -465,17 +554,18 @@ async function editItem(item) {
     };
     storeDraft();
   }
+  selectTab('photo');
   go('item');
 }
 
 async function renderCart() {
   const items = await listItems();
   resetUrls('cart');
-  $('cartList').replaceChildren(...items.map(cartRow));
   $('cartEmpty').hidden = items.length > 0;
   $('cartCount').textContent = items.length ? `${items.length} รายการ` : '';
   $('sendBar').hidden = !items.length;
   setLabel($('send'), 'send', `ส่งทั้งหมด ${items.length} รายการ`);
+  showRows('cart', items.map(cartRow));
   if (!sending && !await isWaiting()) setStatus('sendStatus', '');
 }
 
@@ -546,13 +636,19 @@ async function askAgain(item, button) {
   await renderCount();
 }
 
-function historyOrder(order, isOpen) {
-  const box = document.createElement('details');
-  box.dataset.id = order.id;
-  box.open = isOpen;
-  const title = document.createElement('summary');
+function orderResult(order, separator) {
   const received = order.items.filter((i) => i.status === 'received').length;
   const missing = order.items.filter((i) => i.status === 'not_found').length;
+  return `ได้แล้ว ${received} จาก ${order.items.length}` + (missing ? `${separator}หาไม่ได้ ${missing}` : '');
+}
+
+function historyRow(order) {
+  const row = document.createElement('li');
+  const button = makeButton('order', 'next', '', () => {
+    openOrder = order.id;
+    pagers.order.page = 0;
+    go('order');
+  });
   const about = document.createElement('span');
   const number = document.createElement('b');
   number.textContent = 'เลขที่ ' + order.orderNo;
@@ -561,38 +657,45 @@ function historyOrder(order, isOpen) {
   about.append(number, date);
   const result = document.createElement('span');
   result.className = 'result';
-  result.textContent = `ได้แล้ว ${received} จาก ${order.items.length}` + (missing ? `\nหาไม่ได้ ${missing}` : '');
+  result.textContent = orderResult(order, '\n');
   const bar = document.createElement('progress');
   bar.max = order.items.length;
-  bar.value = received;
+  bar.value = order.items.filter((i) => i.status === 'received').length;
   // The text beside it already says the same thing.
   bar.setAttribute('aria-hidden', 'true');
-  title.append(about, result, bar);
-  const list = document.createElement('ul');
-  list.className = 'rows';
-  list.append(...order.items.map((item, index) => {
-    const row = document.createElement('li');
-    const again = makeButton('plain again', 'again', 'ขออีกครั้ง', (button) => askAgain(item, button).catch((err) => {
-      console.error(err);
-      setLabel(button, 'cross', 'บันทึกไม่ได้ พื้นที่ในเครื่องอาจเต็ม');
-    }));
-    row.append(itemSummary(item, index, 'history'), again);
-    return row;
-  }));
-  box.append(title, list);
-  return box;
+  button.replaceChildren(about, result, icon('next'), bar);
+  row.append(button);
+  return row;
 }
 
 async function renderHistory() {
   const orders = await listHistory();
-  const isFirst = !$('historyList').childElementCount;
-  const open = new Set(Array.from($('historyList').querySelectorAll('details[open]'), (el) => el.dataset.id));
-  resetUrls('history');
-  $('historyList').replaceChildren(...orders.map((order, index) => (
-    historyOrder(order, isFirst ? index === 0 : open.has(order.id))
-  )));
   $('historyEmpty').hidden = orders.length > 0;
+  showRows('history', orders.map(historyRow));
   return orders.length;
+}
+
+function orderRow(item, index) {
+  const row = document.createElement('li');
+  const again = makeButton('plain again', 'again', 'ขออีกครั้ง', (button) => askAgain(item, button).catch((err) => {
+    console.error(err);
+    setLabel(button, 'cross', 'บันทึกไม่ได้ พื้นที่ในเครื่องอาจเต็ม');
+  }));
+  row.append(itemSummary(item, index, 'order'), again);
+  return row;
+}
+
+async function renderOrder() {
+  const order = (await listHistory()).find((o) => o.id === openOrder);
+  if (!order) {
+    openOrder = '';
+    go('history');
+    return;
+  }
+  $('orderTitle').textContent = 'เลขที่ ' + order.orderNo;
+  $('orderInfo').textContent = `${dateFormat.format(order.sentAt)} · ${orderResult(order, ' · ')}`;
+  resetUrls('order');
+  showRows('order', order.items.map(orderRow));
 }
 
 async function showHistory() {
@@ -602,6 +705,7 @@ async function showHistory() {
   // Not awaited: saved statuses are shown while the new ones load.
   refreshHistory().then(async () => {
     if (current === 'history') await renderHistory();
+    if (current === 'order') await renderOrder();
     setStatus('historyStatus', '');
   }).catch((err) => {
     console.error(err);
