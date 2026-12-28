@@ -1,4 +1,4 @@
-const CACHE = 'app-v3';
+const CACHE = 'app-v4';
 const NETWORK_TIMEOUT_MS = 3000;
 const ASSETS = [
   './',

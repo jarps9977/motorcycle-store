@@ -51,14 +51,24 @@
   </section>
 
   <section id="screen-item" hidden>
-    <button id="discard" class="quiet" type="button"></button>
-    <h1 id="itemTitle" tabindex="-1">เพิ่มอะไหล่</h1>
+    <div class="top">
+      <button id="discard" class="quiet" type="button"></button>
+      <h1 id="itemTitle" tabindex="-1">เพิ่มอะไหล่</h1>
+    </div>
 
-    <div id="photos" class="photos"></div>
-    <button id="takePhoto" class="secondary" type="button"></button>
+    <div class="tabs" role="tablist" aria-label="ข้อมูลอะไหล่">
+      <button id="tabPhoto" type="button" role="tab" aria-controls="panelPhoto" aria-selected="true">รูป + จำนวน</button>
+      <button id="tabMore" type="button" role="tab" aria-controls="panelMore" aria-selected="false">บอกเพิ่ม / เสียง</button>
+    </div>
+
+    <div id="panelPhoto" role="tabpanel" aria-labelledby="tabPhoto">
+    <div class="shots">
+      <div id="photos" class="photos"></div>
+      <button id="takePhoto" class="secondary" type="button"></button>
+    </div>
     <p id="photoStatus" class="status" role="status"></p>
 
-    <div class="group">
+    <div class="group count-row">
       <h2 id="qtyLabel">กี่ชิ้น</h2>
       <div class="qty" role="group" aria-labelledby="qtyLabel">
         <button id="minus" class="secondary" type="button" aria-label="ลดจำนวน"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
@@ -66,26 +76,26 @@
         <button id="plus" class="secondary" type="button" aria-label="เพิ่มจำนวน"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
       </div>
     </div>
+    </div>
 
-    <div class="group">
-      <h2><label for="note">บอกเพิ่ม</label></h2>
-      <p id="noteHint">เช่น รุ่นรถ ข้างหน้าหรือข้างหลัง ไม่ใส่ก็ได้ถ้ามีรูป</p>
-      <textarea id="note" rows="2" maxlength="300" aria-describedby="noteHint"></textarea>
-      <div class="pair">
+    <div id="panelMore" class="group" role="tabpanel" aria-labelledby="tabMore" hidden>
+      <div class="note-head">
+        <h2><label for="note">บอกเพิ่ม</label></h2>
+        <p id="noteHint">มีรูปแล้วไม่ใส่ก็ได้</p>
+      </div>
+      <textarea id="note" rows="2" maxlength="300" placeholder="เช่น รุ่นรถ ข้างหน้าหรือข้างหลัง" aria-describedby="noteHint"></textarea>
+      <div class="voices">
         <button id="keyboard" class="secondary tall" type="button"><svg class="icon" aria-hidden="true"><use href="#i-keyboard"/></svg>พูดผ่านคีย์บอร์ด</button>
         <button id="record" class="secondary tall" type="button"></button>
+        <button id="speech" class="secondary tall" type="button"></button>
       </div>
       <p id="speechStatus" class="status" role="status"></p>
       <p id="audioStatus" class="status" role="status"></p>
-      <audio id="player" controls hidden></audio>
-      <button id="removeAudio" class="quiet" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>ลบเสียง</button>
-      <button id="speech" class="quiet" type="button"></button>
-      <details id="micSteps" hidden>
-        <summary>วิธีเปิดไมค์</summary>
-        <p>iPhone: การตั้งค่า → แอป → Safari → ไมโครโฟน → อนุญาต</p>
-        <p>Android: กดไอคอนหน้าที่อยู่เว็บ → สิทธิ์ → ไมโครโฟน → อนุญาต</p>
-        <p>เสร็จแล้วเปิดหน้านี้ใหม่</p>
-      </details>
+      <div class="sound">
+        <audio id="player" controls hidden></audio>
+        <button id="removeAudio" class="quiet" type="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>ลบเสียง</button>
+      </div>
+      <button id="micSteps" class="quiet" type="button" hidden>วิธีเปิดไมค์</button>
     </div>
 
     <div class="bar">
@@ -94,11 +104,14 @@
     </div>
   </section>
 
-  <section id="screen-cart" hidden>
-    <h1 tabindex="-1">ตะกร้า</h1>
-    <p id="cartCount" class="lead"></p>
+  <section id="screen-cart" class="paged" hidden>
+    <div class="top">
+      <h1 tabindex="-1">ตะกร้า</h1>
+      <p id="cartCount" class="lead"></p>
+    </div>
     <p id="cartEmpty">ยังไม่มีรายการ ถ่ายรูปอะไหล่ที่อยากได้ก่อน</p>
     <ul id="cartList" class="rows"></ul>
+    <div id="cartPager" class="pager" hidden></div>
     <button id="addMore" class="secondary" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>เพิ่มอะไหล่อีก</button>
     <div class="bar" id="sendBar">
       <p id="sendStatus" class="status" role="status"></p>
@@ -106,11 +119,22 @@
     </div>
   </section>
 
-  <section id="screen-history" hidden>
+  <section id="screen-history" class="paged" hidden>
     <h1 tabindex="-1">ที่ขอไว้</h1>
     <p id="historyEmpty">ยังไม่เคยส่งรายการ ส่งแล้วจะมาดูสถานะได้ที่นี่</p>
     <p id="historyStatus" class="status" role="status"></p>
-    <div id="historyList"></div>
+    <ul id="historyList" class="rows"></ul>
+    <div id="historyPager" class="pager" hidden></div>
+  </section>
+
+  <section id="screen-order" class="paged" hidden>
+    <div class="top">
+      <button id="orderBack" class="quiet" type="button"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>ที่ขอไว้</button>
+      <h1 id="orderTitle" tabindex="-1"></h1>
+    </div>
+    <p id="orderInfo" class="lead"></p>
+    <ul id="orderList" class="rows"></ul>
+    <div id="orderPager" class="pager" hidden></div>
   </section>
 
   <section id="screen-sent" class="sent" hidden>
@@ -132,6 +156,15 @@
   <form method="dialog">
     <button value="yes" class="danger"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>ลบ</button>
     <button value="no" class="secondary" autofocus>ไม่ลบ</button>
+  </form>
+</dialog>
+
+<dialog id="micDialog" class="steps" aria-label="วิธีเปิดไมค์">
+  <p>iPhone: การตั้งค่า → แอป → Safari → ไมโครโฟน → อนุญาต</p>
+  <p>Android: กดไอคอนหน้าที่อยู่เว็บ → สิทธิ์ → ไมโครโฟน → อนุญาต</p>
+  <p>เสร็จแล้วเปิดหน้านี้ใหม่</p>
+  <form method="dialog">
+    <button class="secondary" autofocus>ปิด</button>
   </form>
 </dialog>
 
